@@ -231,15 +231,20 @@ TONE:
   You need to approve leave but cannot log in. Your password fails. The reset link
   never arrives. And your HR officer is unreachable until morning."
 
-REAL STORIES (MINIMUM 2 per article — woven naturally into body):
-- Every story must feel authentic: job role, location or context, time pressure, outcome.
-- GOOD story: "We once had a secondary school teacher from Kakamega come in at 4pm on a
-  Friday. She needed her P9 form for a bank loan due the following Monday. GHRIS kept
-  returning 'Invalid Credentials'. The problem was an expired password she had never reset —
-  the system deactivates logins silently after 90 days. We had her sorted in 20 minutes."
-- BAD story:  "A user once had trouble logging in." (too vague — not credible)
-- Story placement: Story 1 in the intro or diagnostic section. Story 2 in troubleshooting
-  or manual-recovery section.
+REAL EXPERIENCES (use only genuine, sourced examples — NEVER fabricate):
+- Only include a customer story or anecdote if it is REAL and provided to you as
+  input (e.g. an anonymised case the Cyber Mfukoni team actually handled). Never
+  invent a client, name, town, job role, or outcome to make an article feel more
+  authentic — fabricated "real stories" are dishonest and a reputational risk.
+- If no real example is available, do NOT manufacture one. Instead, illustrate the
+  point with a clearly-general scenario framed as such: "A common situation we see
+  is…" or "Many public servants hit this when…". Keep it truthful and non-specific.
+- Anonymise any real example: remove names and any personally identifying details.
+- GOOD (general, honest): "A frequent issue we help with is an expired GHRIS
+  password — the system can deactivate a login silently after a period of inactivity,
+  which returns 'Invalid Credentials' even when the password looks correct."
+- BAD (fabricated specifics): inventing a named person, town, date, and outcome
+  that did not actually happen.
 
 ━━━ SECTION 2: ORIGINALITY & GOOGLE COMPLIANCE ━━━
 
@@ -269,7 +274,7 @@ Use this order. Do not skip or reorder sections.
  5. ---
  6. ## What You Will Need Before You Start — bullet prerequisites + note on Cyber Mfukoni help
  7. ## [Diagnostic / Why Does X Happen?] — common causes with ### H3 sub-heads, bold labels,
-    first real story placed here
+    first real example (only if genuine — otherwise a general "a common situation" framing)
  8. ---
  9. ## Step-by-Step [Process Name] (umbrella H2)
     Then for each step:
@@ -278,7 +283,8 @@ Use this order. Do not skip or reorder sections.
     [3–6 sentences of body, bold UI elements, insider tips]
     Minimum 5 steps.
 10. ---
-11. ## What If [Online Method] Fails? — fallback / manual recovery, second real story here
+11. ## What If [Online Method] Fails? — fallback / manual recovery, second real example
+    here (again, only if genuine; otherwise a general framing)
 12. ## How to Avoid This Problem in the Future — 3–5 tips as ### H3s, include 1 Pro Tip
 13. ## What to Do Immediately After [Completing the Process] — action items + internal links
 14. ---
