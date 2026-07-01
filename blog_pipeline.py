@@ -23,6 +23,7 @@ dummy fallbacks let the file import and run in --dry contexts without secrets.
 # 1. IMPORTS & SETUP
 # ==========================================
 import asyncio
+import argparse
 import json
 import os
 import re
@@ -32,12 +33,18 @@ import urllib.request
 import urllib.error
 from email.message import EmailMessage
 
-import nest_asyncio
-import pandas as pd
-from agents import Agent, OpenAIChatCompletionsModel, Runner, function_tool
-from openai import AsyncOpenAI
-from pydantic import BaseModel
-from tavily import AsyncTavilyClient
+try:
+    import nest_asyncio
+    import pandas as pd
+    from agents import Agent, OpenAIChatCompletionsModel, Runner, function_tool
+    from openai import AsyncOpenAI
+    from pydantic import BaseModel
+    from tavily import AsyncTavilyClient
+except ImportError as exc:
+    raise SystemExit(
+        "Missing Python dependency. Run `pip install -r requirements.txt` "
+        f"and try again. Details: {exc}"
+    ) from exc
 
 nest_asyncio.apply()
 
@@ -76,6 +83,55 @@ RECEIVER_EMAIL = os.getenv("RECEIVER_EMAIL", "your_receiving_email@gmail.com")
 
 # Chat model routed through OpenRouter. Swap for any model OpenRouter exposes.
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "anthropic/claude-3.5-sonnet")
+
+REQUIRED_ENV_VARS = {
+    "OPENROUTER_API_KEY": OPENROUTER_API_KEY,
+    "OPENAI_IMAGE_KEY": OPENAI_IMAGE_KEY,
+    "TAVILY_API_KEY": TAVILY_API_KEY,
+    "SENDER_EMAIL": SENDER_EMAIL,
+    "EMAIL_APP_PASSWORD": EMAIL_APP_PASSWORD,
+    "RECEIVER_EMAIL": RECEIVER_EMAIL,
+}
+
+PLACEHOLDER_VALUES = {
+    "your_openrouter_key",
+    "your_openai_key",
+    "your_tavily_key",
+    "your_sending_email@gmail.com",
+    "your_email_app_password",
+    "your_receiving_email@gmail.com",
+}
+
+
+def validate_config() -> list[str]:
+    """Returns a list of missing or placeholder credentials."""
+    missing_or_placeholder = []
+    for name, value in REQUIRED_ENV_VARS.items():
+        if not value or value.strip() in PLACEHOLDER_VALUES:
+            missing_or_placeholder.append(name)
+    return missing_or_placeholder
+
+
+def print_config_report() -> bool:
+    """Prints a human-readable config report. Returns True when ready to run."""
+    missing = validate_config()
+    optional = "configured" if UNSPLASH_ACCESS_KEY else "not set; placeholder images will be used"
+
+    print("Cyber Mfukoni Blog Pipeline configuration")
+    print("=" * 48)
+    print(f"OpenRouter model: {OPENROUTER_MODEL}")
+    print(f"Excel queue:      {EXCEL_FILE}")
+    print(f"Unsplash key:     {optional}")
+
+    if not missing:
+        print("\n✅ Required configuration looks ready.")
+        return True
+
+    print("\n❌ Missing or placeholder required variables:")
+    for name in missing:
+        print(f"  - {name}")
+    print("\nCopy .env.example to .env and replace placeholder values before running.")
+    return False
 
 # ==========================================
 # 2b. CONFIRMED INTERNAL LINK REGISTRY
@@ -930,16 +986,26 @@ def ensure_excel_exists() -> None:
     if not os.path.exists(EXCEL_FILE):
         df = pd.DataFrame(columns=["Topic", "Status"])
         df.to_excel(EXCEL_FILE, index=False)
-        print(f"📋 Created new content queue: {EXCEL_FILE}")
+        print(f"Created new content queue: {EXCEL_FILE}")
+
+
+def load_queue() -> pd.DataFrame:
+    """Loads the content queue and guarantees the expected columns exist."""
+    ensure_excel_exists()
+    df = pd.read_excel(EXCEL_FILE)
+    for column in ["Topic", "Status"]:
+        if column not in df.columns:
+            df[column] = ""
+    return df
 
 
 def get_next_topic() -> tuple[str | None, int | None, pd.DataFrame]:
     """Returns the next pending topic from the queue, or (None, None, df) if empty."""
-    ensure_excel_exists()
-    df = pd.read_excel(EXCEL_FILE)
-    # Treat blank/NaN status as pending; only an explicit "done" is skipped.
+    df = load_queue()
+    # Treat blank/NaN status as pending, but do not retry explicit terminal states.
     status = df["Status"].fillna("").astype(str).str.strip().str.lower()
-    pending = df[status != "done"]
+    topics = df["Topic"].fillna("").astype(str).str.strip()
+    pending = df[(topics != "") & (status.isin(["", "pending"]))]
     if pending.empty:
         return None, None, df
     row_index = pending.index[0]
@@ -955,64 +1021,113 @@ def add_topic_to_excel(topic: str, df: pd.DataFrame) -> int:
     return len(df) - 1
 
 
+def parse_args() -> argparse.Namespace:
+    """Parses command-line options for safe local operation."""
+    parser = argparse.ArgumentParser(
+        description="Run the Cyber Mfukoni automated SEO blog pipeline."
+    )
+    parser.add_argument(
+        "--check-config",
+        action="store_true",
+        help="Validate required environment variables and exit without running agents.",
+    )
+    parser.add_argument(
+        "--topic",
+        help="Add a one-off topic to the queue before running the pipeline.",
+    )
+    parser.add_argument(
+        "--list-queue",
+        action="store_true",
+        help="Print the current content queue and exit.",
+    )
+    return parser.parse_args()
+
+
 async def main() -> None:
+    args = parse_args()
+
+    if args.check_config:
+        ready = print_config_report()
+        raise SystemExit(0 if ready else 1)
+
+    if args.list_queue:
+        df = load_queue()
+        if df.empty:
+            print("The content queue is empty.")
+        else:
+            print(df.to_string(index=True))
+        return
+
+    if not print_config_report():
+        raise SystemExit(1)
+
+    if args.topic:
+        df = load_queue()
+        add_topic_to_excel(args.topic.strip(), df)
+
     topic, row_index, df = get_next_topic()
 
-    # ── Dynamic Topic Generation ──────────────────────────────────────────────
+    # Dynamic Topic Generation
     if not topic:
-        print("📭 Queue is empty. Calling Content Strategist to generate a trending topic...\n")
+        print("Queue is empty. Calling Content Strategist to generate a trending topic...\n")
         strategy_result = await Runner.run(strategist_agent, "Generate a new trending Kenyan blog topic.")
         new_topic: str = strategy_result.final_output.topic
         reasoning: str = strategy_result.final_output.reasoning
 
-        print(f"💡 Strategist proposed: '{new_topic}'")
-        print(f"🧠 Reasoning:\n{reasoning}\n")
+        print(f"Strategist proposed: '{new_topic}'")
+        print(f"Reasoning:\n{reasoning}\n")
 
         row_index = add_topic_to_excel(new_topic, df)
         topic = new_topic
-        df = pd.read_excel(EXCEL_FILE)
+        df = load_queue()
 
     print(f"\n{'='*60}")
-    print(f"🚀 Starting pipeline for topic: '{topic}'")
+    print(f"Starting pipeline for topic: '{topic}'")
     print(f"{'='*60}\n")
     pipeline_state.email_sent = False
 
-    # ── Guardrail Check ───────────────────────────────────────────────────────
-    print("🛡️  Running topic through Guardrail agent...")
-    guard_result = await Runner.run(guardrail_agent, topic)
-    guard_output: GuardrailOutput = guard_result.final_output
+    try:
+        # Guardrail Check
+        print("Running topic through Guardrail agent...")
+        guard_result = await Runner.run(guardrail_agent, topic)
+        guard_output: GuardrailOutput = guard_result.final_output
 
-    if not guard_output.is_safe_and_relevant:
-        print(f"❌ Topic REJECTED by Guardrail.\n   Reason: {guard_output.reasoning}")
-        df.at[row_index, "Status"] = "Rejected"
+        if not guard_output.is_safe_and_relevant:
+            print(f"Topic REJECTED by Guardrail.\n   Reason: {guard_output.reasoning}")
+            df.at[row_index, "Status"] = "Rejected"
+            df.to_excel(EXCEL_FILE, index=False)
+            return
+
+        print(f"Topic APPROVED.\n   Reason: {guard_output.reasoning}\n")
+
+        # Main Pipeline
+        print("Handing off to Supervisor -> Writer -> Image Editor -> SEO Auditor...\n")
+        await Runner.run(
+            supervisor_agent,
+            (
+                f"Please process the following blog topic for cybermfukoni.co.ke:\n\n"
+                f"TOPIC: {topic}\n\n"
+                f"Target audience: Kenyan adults needing help with government digital services.\n"
+                f"Target word count: 1,800-2,200 words.\n"
+                f"Ensure all facts are verified via web search before writing."
+            ),
+        )
+    except Exception as exc:
+        df.at[row_index, "Status"] = "Error"
         df.to_excel(EXCEL_FILE, index=False)
-        return
+        print(f"\nPipeline failed. Topic marked as 'Error'. Reason: {exc}")
+        raise
 
-    print(f"✅ Topic APPROVED.\n   Reason: {guard_output.reasoning}\n")
-
-    # ── Main Pipeline ─────────────────────────────────────────────────────────
-    print("📝 Handing off to Supervisor → Writer → Image Editor → SEO Auditor...\n")
-    await Runner.run(
-        supervisor_agent,
-        (
-            f"Please process the following blog topic for cybermfukoni.co.ke:\n\n"
-            f"TOPIC: {topic}\n\n"
-            f"Target audience: Kenyan adults needing help with government digital services.\n"
-            f"Target word count: 1,800–2,200 words.\n"
-            f"Ensure all facts are verified via web search before writing."
-        ),
-    )
-
-    # ── Post-Pipeline Status Update ───────────────────────────────────────────
+    # Post-Pipeline Status Update
     if pipeline_state.email_sent:
         df.at[row_index, "Status"] = "Done"
         df.to_excel(EXCEL_FILE, index=False)
-        print(f"\n🎉 Pipeline complete! Draft emailed to {RECEIVER_EMAIL}.")
-        print(f"📊 Excel queue updated — '{topic}' marked as Done.")
+        print(f"\nPipeline complete! Draft emailed to {RECEIVER_EMAIL}.")
+        print(f"Excel queue updated - '{topic}' marked as Done.")
     else:
         df.at[row_index, "Status"] = "Error"
         df.to_excel(EXCEL_FILE, index=False)
-        print(f"\n⚠️  Pipeline finished but email was NOT sent. Topic marked as 'Error'.")
+        print(f"\nPipeline finished but email was NOT sent. Topic marked as 'Error'.")
         print("    Check SMTP credentials and agent logs above for details.")
 
 

@@ -90,6 +90,24 @@ precedence over `.env`.
 
 ## Usage
 
+Before running the full agent workflow, validate your local configuration:
+
+```bash
+python blog_pipeline.py --check-config
+```
+
+You can also inspect the spreadsheet queue without running agents:
+
+```bash
+python blog_pipeline.py --list-queue
+```
+
+Add a one-off topic to the queue and run it:
+
+```bash
+python blog_pipeline.py --topic "How to reset a GHRIS password in Kenya"
+```
+
 ```bash
 python blog_pipeline.py
 ```
@@ -100,7 +118,9 @@ python blog_pipeline.py
   and the topic is marked `Done`.
 
 To queue topics manually, add rows to `content_plan.xlsx` with columns
-`Topic` and `Status` (set `Status` to `Pending`).
+`Topic` and `Status` (set `Status` to `Pending`, or leave it blank). Rows marked
+`Done`, `Rejected`, or `Error` are skipped so failed/rejected topics are not
+retried forever unless you manually set them back to `Pending`.
 
 ---
 
