@@ -1,5 +1,9 @@
 # Cyber Mfukoni — Automated SEO Blog Pipeline
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Built with OpenAI Agents SDK](https://img.shields.io/badge/agents-OpenAI%20Agents%20SDK-black.svg)](https://github.com/openai/openai-agents-python)
+
 A multi-agent content pipeline that researches, writes, illustrates, audits, and
 emails a publication-ready SEO blog article — end to end — for
 [cybermfukoni.co.ke](https://www.cybermfukoni.co.ke), a Nairobi-based service that
@@ -76,21 +80,11 @@ cp .env.example .env
 
 ### Loading the `.env` file
 
-The script reads credentials from environment variables. Either export them in
-your shell, or load the `.env` automatically — e.g. with
-[`python-dotenv`](https://pypi.org/project/python-dotenv/):
-
-```bash
-pip install python-dotenv
-```
-
-```python
-# add to the top of blog_pipeline.py if you want auto-loading
-from dotenv import load_dotenv
-load_dotenv()
-```
-
-…or simply `export $(grep -v '^#' .env | xargs)` before running.
+The script auto-loads a local `.env` on startup via
+[`python-dotenv`](https://pypi.org/project/python-dotenv/) (included in
+`requirements.txt`), so once you've copied `.env.example` to `.env` and filled
+it in, no manual `export` is needed. Prefer real shell env vars? Those take
+precedence over `.env`.
 
 ---
 
@@ -117,6 +111,7 @@ To queue topics manually, add rows to `content_plan.xlsx` with columns
 | `OPENROUTER_API_KEY` | All chat/agent models | https://openrouter.ai/keys |
 | `OPENAI_IMAGE_KEY` | DALL·E 3 image generation | https://platform.openai.com/api-keys |
 | `TAVILY_API_KEY` | Live web search | https://app.tavily.com |
+| `UNSPLASH_ACCESS_KEY` | *(optional)* real stock photos; blank = keyless placeholder | https://unsplash.com/developers |
 | `SENDER_EMAIL` / `EMAIL_APP_PASSWORD` / `RECEIVER_EMAIL` | Emailing drafts via Gmail SMTP | Gmail [App Password](https://support.google.com/accounts/answer/185833) |
 
 See [`.env.example`](.env.example) for the full list.
@@ -128,9 +123,10 @@ See [`.env.example`](.env.example) for the full list.
 - **`crawl_website` is a stub.** It returns a hard-coded catalogue, not a live
   scrape. Replace it with a real scraper (e.g. `httpx` + `BeautifulSoup`) for
   production use.
-- **Unsplash source URLs.** The image fallback uses `source.unsplash.com`, which
-  Unsplash has deprecated. For reliable images, switch `fetch_or_generate_image`
-  to the official [Unsplash API](https://unsplash.com/developers) or rely on DALL·E.
+- **Images.** Real stock photos use the official [Unsplash API](https://unsplash.com/developers)
+  when `UNSPLASH_ACCESS_KEY` is set; otherwise a keyless placeholder
+  (picsum.photos) is used so the pipeline always yields a valid image URL.
+  DALL·E 3 handles AI-generated illustrations when an OpenAI key is present.
 - **Human-in-the-loop by design.** Drafts are emailed, not auto-published — a
   human approves before anything goes live.
 - **Costs money to run.** OpenRouter, OpenAI (DALL·E), and Tavily are paid APIs.

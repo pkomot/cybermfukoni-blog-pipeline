@@ -23,6 +23,7 @@ dummy fallbacks let the file import and run in --dry contexts without secrets.
 # 1. IMPORTS & SETUP
 # ==========================================
 import asyncio
+import json
 import os
 import re
 import smtplib
@@ -40,6 +41,15 @@ from tavily import AsyncTavilyClient
 
 nest_asyncio.apply()
 
+# Load credentials from a local .env file if python-dotenv is installed.
+# Optional dependency — the script still works if you export vars manually.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:
+    pass
+
 # The Agents SDK uploads traces to OpenAI by default. We route models through
 # OpenRouter, so that key would 401 the tracing endpoint — disable it quietly.
 os.environ.setdefault("OPENAI_AGENTS_DISABLE_TRACING", "1")
@@ -54,6 +64,10 @@ os.environ["OPENAI_API_KEY"] = OPENROUTER_API_KEY
 
 OPENAI_IMAGE_KEY = os.getenv("OPENAI_IMAGE_KEY", "your_openai_key")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "your_tavily_key")
+
+# Optional — enables real topical stock photos via the official Unsplash API.
+# Leave blank to fall back to a keyless placeholder service. DALL-E is unaffected.
+UNSPLASH_ACCESS_KEY = os.getenv("UNSPLASH_ACCESS_KEY", "")
 
 EXCEL_FILE = os.getenv("EXCEL_FILE", "content_plan.xlsx")
 SENDER_EMAIL = os.getenv("SENDER_EMAIL", "your_sending_email@gmail.com")
@@ -415,6 +429,47 @@ async def verify_url_is_live(url: str) -> str:
         return f"ERROR: {e} — Could not verify. Remove this link to be safe."
 
 
+async def _unsplash_photo(prompt: str) -> str:
+    """
+    Returns a topical stock photo URL.
+
+    Uses the official Unsplash API when UNSPLASH_ACCESS_KEY is set; otherwise
+    falls back to a deterministic keyless placeholder (picsum.photos) so the
+    pipeline still produces a valid image URL without any Unsplash account.
+
+    NOTE: the old `source.unsplash.com/featured` endpoint was deprecated by
+    Unsplash and is intentionally not used here.
+    """
+    if UNSPLASH_ACCESS_KEY:
+        api_url = (
+            "https://api.unsplash.com/search/photos?per_page=1&orientation=landscape"
+            f"&query={urllib.parse.quote(prompt)}"
+        )
+
+        def _blocking_lookup() -> str | None:
+            req = urllib.request.Request(
+                api_url,
+                headers={"Authorization": f"Client-ID {UNSPLASH_ACCESS_KEY}"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            results = data.get("results") or []
+            return results[0]["urls"]["regular"] if results else None
+
+        try:
+            url = await asyncio.to_thread(_blocking_lookup)
+            if url:
+                return url
+            print(f"⚠️ Unsplash returned no results for '{prompt}'. Using placeholder.")
+        except Exception as e:
+            print(f"⚠️ Unsplash API error ({e}). Using placeholder.")
+
+    # Keyless, always-available fallback. Deterministic per prompt so re-runs
+    # of the same article get stable images.
+    seed = urllib.parse.quote(prompt[:60]) or "cybermfukoni"
+    return f"https://picsum.photos/seed/{seed}/1024/768"
+
+
 @function_tool
 async def fetch_or_generate_image(prompt: str, image_style: str = "unsplash") -> str:
     """
@@ -455,9 +510,9 @@ async def fetch_or_generate_image(prompt: str, image_style: str = "unsplash") ->
             return response.data[0].url
         except Exception as e:
             print(f"⚠️ DALL-E failed, falling back to Unsplash. Error: {e}")
-            return f"https://source.unsplash.com/featured/?{urllib.parse.quote(prompt)}"
+            return await _unsplash_photo(prompt)
     else:
-        return f"https://source.unsplash.com/featured/?{urllib.parse.quote(prompt)}"
+        return await _unsplash_photo(prompt)
 
 
 @function_tool
