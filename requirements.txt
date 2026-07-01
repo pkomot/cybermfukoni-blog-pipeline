@@ -1,0 +1,7 @@
+openai-agents>=0.0.10
+openai>=1.40.0
+tavily-python>=0.5.0
+pandas>=2.0.0
+openpyxl>=3.1.0
+nest-asyncio>=1.6.0
+pydantic>=2.0.0
